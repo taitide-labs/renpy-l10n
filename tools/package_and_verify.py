@@ -36,14 +36,79 @@ INIT_RPY_TEMPLATE = r'''# Universal Ren'Py Chinese Localization Bootstrap
 
 init -1 python:
     # Default to Chinese on first launch (players can still switch languages anytime)
-    if getattr(persistent, "_l10n_zh_default_applied", None) is None:
-        persistent._l10n_zh_default_applied = True
-        if _preferences.language is None:
+    if getattr(persistent, "_l10n_zh_default_v2", None) is None:
+        persistent._l10n_zh_default_v2 = True
+        if _preferences.language in (None, "chinese") and "{lang}" != "chinese":
+            _preferences.language = "{lang}"
+        elif _preferences.language is None:
             _preferences.language = "{lang}"
 
 define config.default_language = "{lang}"
 
+init python:
+    _L10N_CJK_FONT = "tl/{lang}/fonts/{font_name}"
+
+    def _l10n_apply_cjk_fonts():
+        lang = _preferences.language
+        if lang not in ("{lang}", "chinese"):
+            return
+        font = _L10N_CJK_FONT
+        if not renpy.loadable(font):
+            return
+        if hasattr(store, "gui"):
+            for attr in (
+                "text_font",
+                "name_text_font",
+                "interface_text_font",
+                "button_text_font",
+                "choice_button_text_font",
+                "system_font",
+            ):
+                if hasattr(gui, attr):
+                    setattr(gui, attr, font)
+        for sname in (
+            "default",
+            "gui_text",
+            "say_dialogue",
+            "say_thought",
+            "say_label",
+            "namebox_label",
+            "choice_button_text",
+            "interface_text",
+            "button_text",
+            "label_text",
+            "input",
+            "notify_text",
+            "confirm_prompt_text",
+        ):
+            st = getattr(style, sname, None)
+            if st is not None:
+                st.font = font
+        fonts_to_map = set(["DejaVuSans.ttf"])
+        try:
+            for fn in renpy.list_files():
+                low = fn.lower()
+                if (low.endswith(".ttf") or low.endswith(".otf")) and fn != font and "noto" not in low:
+                    fonts_to_map.add(fn)
+                    if "/" in fn:
+                        fonts_to_map.add(fn.rsplit("/", 1)[-1])
+        except Exception:
+            pass
+        for src_font in fonts_to_map:
+            for bold in (False, True):
+                for italic in (False, True):
+                    config.font_replacement_map[(src_font, bold, italic)] = (font, bold, italic)
+        try:
+            style.rebuild()
+        except Exception:
+            pass
+
+    config.after_load_callbacks.append(_l10n_apply_cjk_fonts)
+
 translate {lang} style default:
+    font "tl/{lang}/fonts/{font_name}"
+
+translate {lang} style gui_text:
     font "tl/{lang}/fonts/{font_name}"
 
 translate {lang} style say_dialogue:
@@ -55,22 +120,25 @@ translate {lang} style say_label:
 translate {lang} style choice_button_text:
     font "tl/{lang}/fonts/{font_name}"
 
-translate {lang} style interface_text:
-    font "tl/{lang}/fonts/{font_name}"
-
 translate {lang} style button_text:
     font "tl/{lang}/fonts/{font_name}"
 
+translate {lang} style label_text:
+    font "tl/{lang}/fonts/{font_name}"
+
 translate {lang} python:
-    gui.text_font = "tl/{lang}/fonts/{font_name}"
-    gui.name_text_font = "tl/{lang}/fonts/{font_name}"
-    gui.interface_text_font = "tl/{lang}/fonts/{font_name}"
+    _l10n_apply_cjk_fonts()
 
 init 999 python:
     def _l10n_bridge_builtin_chinese():
         import renpy as _r
+        # Only bridge to "chinese" if the game genuinely ships its own tl/chinese/ files
+        has_builtin_tl = any(
+            fn.startswith("tl/chinese/") and fn.endswith((".rpy", ".rpyc"))
+            for fn in renpy.list_files()
+        )
         tr = _r.game.script.translator
-        if "{lang}" != "chinese" and "chinese" in tr.strings and "{lang}" in tr.strings:
+        if has_builtin_tl and "{lang}" != "chinese" and "chinese" in tr.strings and "{lang}" in tr.strings:
             for (ident, lang), node in list(tr.language_translates.items()):
                 if lang == "{lang}":
                     tr.language_translates[(ident, "chinese")] = node
@@ -79,6 +147,7 @@ init 999 python:
             if getattr(_r.game.persistent, "_l10n_zh_bridged_v1", None) is None:
                 _r.game.persistent._l10n_zh_bridged_v1 = True
                 _r.game.preferences.language = "chinese"
+        _l10n_apply_cjk_fonts()
     _l10n_bridge_builtin_chinese()
 '''
 
@@ -211,6 +280,62 @@ def main():
         if f"tl/{args.lang}/" in line or init_rpy.name in line
     ]
 
+    # Run runtime font & language verification (WITHOUT RENPY_LANGUAGE override)
+    print("Running Ren'Py runtime font & language check...")
+    expected_font = f"tl/{args.lang}/fonts/{font_src.name}"
+    probe_rpy = gamedir / "zz_l10n_verify_probe.rpy"
+    probe_rpyc = gamedir / "zz_l10n_verify_probe.rpyc"
+    probe_rpy.write_text(
+        "init 9999 python:\n"
+        "    import json as _json\n"
+        "    _info = {\n"
+        "        'language': _preferences.language,\n"
+        "        'default_language': config.default_language,\n"
+        "        'font_loadable': renpy.loadable(%r),\n"
+        "        'style_default_font': getattr(style.default, 'font', None),\n"
+        "        'style_say_dialogue_font': getattr(style.say_dialogue, 'font', None),\n"
+        "        'style_gui_text_font': getattr(style.gui_text, 'font', None),\n"
+        "        'style_button_text_font': getattr(style.button_text, 'font', None),\n"
+        "        'gui_text_font': getattr(store.gui, 'text_font', None) if hasattr(store, 'gui') else None,\n"
+        "        'gui_interface_text_font': getattr(store.gui, 'interface_text_font', None) if hasattr(store, 'gui') else None,\n"
+        "        'mapped_font_entries': len(config.font_replacement_map),\n"
+        "    }\n"
+        "    print('L10N_RUNTIME_CHECK=' + _json.dumps(_info, ensure_ascii=False))\n"
+        % (expected_font,),
+        encoding="utf-8",
+    )
+    runtime_check = {}
+    runtime_issues = []
+    try:
+        env_no_lang = os.environ.copy()
+        env_no_lang["SDL_VIDEODRIVER"] = "dummy"
+        env_no_lang.pop("RENPY_LANGUAGE", None)
+        res_probe = subprocess.run(
+            [str(py_bin), str(entry_py), str(basedir), "lint"],
+            env=env_no_lang,
+            capture_output=True,
+            text=True,
+        )
+        for line in (res_probe.stdout + "\n" + res_probe.stderr).splitlines():
+            if line.startswith("L10N_RUNTIME_CHECK="):
+                runtime_check = json.loads(line.split("=", 1)[1])
+                break
+    finally:
+        for p in (probe_rpy, probe_rpyc):
+            if p.exists():
+                p.unlink()
+
+    if not runtime_check:
+        runtime_issues.append("Runtime probe produced no L10N_RUNTIME_CHECK output")
+    else:
+        if runtime_check.get("language") not in (args.lang, "chinese"):
+            runtime_issues.append(f"Unexpected runtime language: {runtime_check.get('language')}")
+        if not runtime_check.get("font_loadable"):
+            runtime_issues.append(f"CJK font not loadable: {expected_font}")
+        for key in ("style_default_font", "style_say_dialogue_font", "style_gui_text_font", "style_button_text_font"):
+            if runtime_check.get(key) != expected_font:
+                runtime_issues.append(f"{key}={runtime_check.get(key)!r} != {expected_font!r}")
+
     # Calculate total patch size
     total_bytes = sum(p.stat().st_size for p in dist_dir.rglob("*") if p.is_file())
     summary = {
@@ -218,12 +343,14 @@ def main():
         "compile_exit_code": res_compile.returncode,
         "lint_exit_code": res_lint.returncode,
         "tl_lint_issues": tl_errors,
+        "runtime_check": runtime_check,
+        "runtime_issues": runtime_issues,
         "patch_size_mb": round(total_bytes / (1024 * 1024), 2),
         "rpy_count": len(list(dist_game.rglob("*.rpy"))),
         "rpyc_count": len(list(dist_game.rglob("*.rpyc"))),
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    if tl_errors:
+    if tl_errors or runtime_issues:
         sys.exit(2)
 
 
