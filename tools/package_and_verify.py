@@ -65,6 +65,21 @@ translate {lang} python:
     gui.text_font = "tl/{lang}/fonts/{font_name}"
     gui.name_text_font = "tl/{lang}/fonts/{font_name}"
     gui.interface_text_font = "tl/{lang}/fonts/{font_name}"
+
+init 999 python:
+    def _l10n_bridge_builtin_chinese():
+        import renpy as _r
+        tr = _r.game.script.translator
+        if "{lang}" != "chinese" and "chinese" in tr.strings and "{lang}" in tr.strings:
+            for (ident, lang), node in list(tr.language_translates.items()):
+                if lang == "{lang}":
+                    tr.language_translates[(ident, "chinese")] = node
+            tr.strings["chinese"].translations.update(tr.strings["{lang}"].translations)
+            _r.config.default_language = "chinese"
+            if getattr(_r.game.persistent, "_l10n_zh_bridged_v1", None) is None:
+                _r.game.persistent._l10n_zh_bridged_v1 = True
+                _r.game.preferences.language = "chinese"
+    _l10n_bridge_builtin_chinese()
 '''
 
 README_TEMPLATE = """# {game_name} 中文精翻独立补丁（Mac / Windows / Linux 全平台通用）
