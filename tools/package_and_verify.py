@@ -86,7 +86,8 @@ README_TEMPLATE = """# {game_name} 中文精翻独立补丁（Mac / Windows / Li
 
 ## 说明
 - 字体：内置开源思源黑体（Noto Sans CJK SC Regular），彻底避免中文方块乱码。
-- 语言切换：可在游戏内 Settings / 设置菜单中自由切换回英文或原版语言。
+- 多语言说明：本补丁使用独立语言槽位 `{lang}`，完整保留原版所有语言且不修改原版资源包，首次启动自动进入精翻中文。
+- 切换提醒：由于原版游戏设置界面的语言按钮为作者硬编码，若在设置菜单中手动切换为其他语言，界面上可能没有切回 `{lang}` 的按钮；如误切需恢复，可清除游戏偏好设置，或在开启控制台时执行 `renpy.change_language("{lang}")`。
 """
 
 
@@ -133,7 +134,7 @@ def main():
     )
 
     (dist_dir / "README.txt").write_text(
-        README_TEMPLATE.format(game_name=manifest.get("game_name", args.game)),
+        README_TEMPLATE.format(game_name=manifest.get("game_name", args.game), lang=args.lang),
         encoding="utf-8",
     )
 

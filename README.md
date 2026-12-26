@@ -71,6 +71,9 @@ python3 tools/package_and_verify.py --app <游戏路径(.app或PC目录)> --game
 
 验收通过后，独立补丁位于 `games/<game-slug>/dist/`，将其中的 `game/` 目录复制到对应平台游戏目录即可生效。
 
+> [!NOTE]
+> 补丁采用独立语言槽位 `zh_cn`，完整保留原版游戏自带的所有语言且不修改 `.rpa` 资源包，首次启动默认进入精翻中文。由于各游戏内置设置菜单的语言按钮通常为硬编码，若在游戏设置中手动切换至其他语言，菜单中可能不会出现切回 `zh_cn` 的按钮（如需恢复，可通过重设游戏语言偏好或使用 `Shift+O` 控制台执行 `renpy.change_language("zh_cn")`）。
+
 ## 目录结构
 
 ```text
